@@ -223,3 +223,47 @@ describe('status lifecycle', () => {
     await expectError(service.cancelMine(customer, String(r._id)), DomainErrorCode.Conflict);
   });
 });
+
+describe('edge cases', () => {
+  it('rejects a date that cannot be parsed', async () => {
+    const { service } = setup();
+    await expectError(service.create(customer, baseDto({ reservationAt: 'not-a-date' })), DomainErrorCode.Validation);
+  });
+
+  it('gives the covers back when the booking cannot be stored', async () => {
+    const { service, repo } = setup();
+    jest.spyOn(repo, 'create').mockRejectedValueOnce(new Error('mongo down'));
+
+    await expect(service.create(customer, baseDto({ partySize: 10 }))).rejects.toThrow('mongo down');
+
+    expect([...repo.ledger.values()]).toEqual([0]);
+    await expect(service.create(otherCustomer, baseDto({ partySize: 10 }))).resolves.toBeDefined();
+  });
+
+  it('asks for a restaurant when reading availability', async () => {
+    const { service } = setup();
+    await expectError(service.getAvailability('', tomorrow()), DomainErrorCode.Validation);
+  });
+
+  it('reports a concurrent change instead of overwriting it', async () => {
+    const { service, repo } = setup();
+    const r = await service.create(customer, baseDto());
+    jest.spyOn(repo, 'transition').mockResolvedValueOnce(null);
+
+    await expectError(service.updateStatus(managerA, String(r._id), ReservationStatus.Confirmed), DomainErrorCode.Conflict);
+  });
+
+  it('refuses a manager whose account is not linked to a restaurant, and a plain customer', async () => {
+    const { service } = setup();
+    const unlinked: Actor = { userId: 'mgr-x', tenantId: '', roles: ['manager'], token: 't' };
+    await expectError(service.listForRestaurant(unlinked, undefined), DomainErrorCode.Forbidden);
+    await expectError(service.listForRestaurant(customer, RESTO_A), DomainErrorCode.Forbidden);
+  });
+
+  it('answers not found for an unknown or malformed reservation id', async () => {
+    const { service, repo } = setup();
+    await expectError(service.getById(customer, 'f'.repeat(24)), DomainErrorCode.NotFound);
+    jest.spyOn(repo, 'findById').mockRejectedValueOnce(new Error('Cast to ObjectId failed'));
+    await expectError(service.getById(customer, 'not-an-object-id'), DomainErrorCode.NotFound);
+  });
+});
