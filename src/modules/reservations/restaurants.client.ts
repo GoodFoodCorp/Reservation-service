@@ -20,7 +20,9 @@ export class RestaurantsClient {
   private readonly cache = new Map<string, { value: RestaurantInfo | null; expiresAt: number }>();
 
   private get baseUrl(): string {
-    return (process.env.FRANCHISE_SERVICE_URL ?? 'http://franchise-service:8089').replace(/\/+$/, '');
+    let url = process.env.FRANCHISE_SERVICE_URL ?? 'http://franchise-service:8089';
+    while (url.endsWith('/')) url = url.slice(0, -1);
+    return url;
   }
 
   /**
