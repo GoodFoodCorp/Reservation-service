@@ -177,6 +177,10 @@ export class ReservationsService {
   }
 
   /** A customer cancels their own reservation. */
+  anonymizeCustomer(customerId: string): Promise<number> {
+    return this.repo.anonymizeCustomer(customerId);
+  }
+
   async cancelMine(actor: Actor, id: string): Promise<ReservationDocument> {
     const reservation = await this.getOrThrow(id);
     if (reservation.customerId !== actor.userId) {

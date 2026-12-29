@@ -18,6 +18,11 @@ class FakeRepo implements ReservationRepository {
     this.docs.set(doc._id, doc);
     return { ...doc } as unknown as ReservationDocument;
   }
+  async anonymizeCustomer(customerId: string) {
+    const owned = [...this.docs.values()].filter((d) => d.customerId === customerId);
+    for (const d of owned) Object.assign(d, { customerId: 'deleted', customerName: 'Compte supprimé', phone: '', notes: '' });
+    return owned.length;
+  }
   async findById(id: string) {
     const d = this.docs.get(id);
     return (d ? { ...d } : null) as unknown as ReservationDocument | null;

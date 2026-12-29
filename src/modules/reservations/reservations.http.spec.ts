@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import * as jwt from 'jsonwebtoken';
 import { DomainError } from '../../common/errors';
 import { GlobalExceptionFilter } from '../../common/filters/global-exception.filter';
+import { InternalReservationsController } from './internal.controller';
 import { ReservationsController } from './reservations.controller';
 import { ReservationsService } from './reservations.service';
 
@@ -36,12 +37,13 @@ describe('reservations HTTP layer', () => {
     getById: jest.fn(),
     updateStatus: jest.fn(),
     cancelMine: jest.fn(),
+    anonymizeCustomer: jest.fn(),
   };
 
   beforeAll(async () => {
     process.env.JWT_SECRET = SECRET;
     const module = await Test.createTestingModule({
-      controllers: [ReservationsController],
+      controllers: [ReservationsController, InternalReservationsController],
       providers: [{ provide: ReservationsService, useValue: service }],
     }).compile();
     app = module.createNestApplication();
@@ -59,6 +61,39 @@ describe('reservations HTTP layer', () => {
       headers: { ...(auth ? { Authorization: auth } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
+
+  describe('DELETE /internal/customers/:userId', () => {
+    const erase = (key?: string) =>
+      fetch(`${base}/internal/customers/u1`, { method: 'DELETE', headers: key ? { 'X-Service-Key': key } : {} });
+
+    afterEach(() => delete process.env.SERVICE_API_KEY);
+
+    it('anonymises the customer for a caller holding the service key', async () => {
+      process.env.SERVICE_API_KEY = 'service-key-for-tests';
+      service.anonymizeCustomer.mockResolvedValue(2);
+
+      const res = await erase('service-key-for-tests');
+
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual({ anonymized: 2 });
+      expect(service.anonymizeCustomer).toHaveBeenCalledWith('u1');
+    });
+
+    it('refuses a missing or wrong key, and a user token', async () => {
+      process.env.SERVICE_API_KEY = 'service-key-for-tests';
+
+      expect((await erase()).status).toBe(401);
+      expect((await erase('wrong')).status).toBe(401);
+      expect((await call('DELETE', '/internal/customers/u1', bearer(['admin']))).status).toBe(401);
+      expect(service.anonymizeCustomer).not.toHaveBeenCalled();
+    });
+
+    it('refuses everyone when no key is configured', async () => {
+      expect((await erase('')).status).toBe(401);
+      expect((await erase('anything')).status).toBe(401);
+      expect(service.anonymizeCustomer).not.toHaveBeenCalled();
+    });
+  });
 
   it('requires a token on every route', async () => {
     for (const [method, path] of [
