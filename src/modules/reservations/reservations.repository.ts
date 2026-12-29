@@ -35,6 +35,8 @@ export interface ReservationRepository {
   releaseCovers(slot: Slot, covers: number): Promise<void>;
   /** Moves a reservation from one status to another; null if it changed meanwhile. */
   transition(id: string, from: ReservationStatus, to: ReservationStatus): Promise<ReservationDocument | null>;
+  /** Removes everything identifying a customer from their bookings; returns how many. */
+  anonymizeCustomer(customerId: string): Promise<number>;
 }
 
 export const RESERVATION_REPOSITORY = Symbol('RESERVATION_REPOSITORY');
@@ -120,5 +122,13 @@ export class MongooseReservationRepository implements ReservationRepository {
 
   transition(id: string, from: ReservationStatus, to: ReservationStatus): Promise<ReservationDocument | null> {
     return this.reservations.findOneAndUpdate({ _id: id, status: from }, { $set: { status: to } }, { new: true }).exec();
+  }
+
+  async anonymizeCustomer(customerId: string): Promise<number> {
+    // The booking itself stays: the restaurant keeps its date and number of guests.
+    const result = await this.reservations
+      .updateMany({ customerId }, { $set: { customerId: 'deleted', customerName: 'Compte supprimé', phone: '', notes: '' } })
+      .exec();
+    return result.modifiedCount;
   }
 }

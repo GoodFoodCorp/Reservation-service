@@ -50,4 +50,24 @@ describeIfMongo('MongooseReservationRepository (MongoDB)', () => {
     await repo.releaseCovers(slot(30), 2);
     expect(await repo.reserveCovers(slot(30), 2, 10)).toBe(true);
   });
+
+  it('anonymises every booking of one customer and keeps the figures', async () => {
+    const at = new Date(Date.UTC(2030, 5, 1, 19, 0));
+    const booking = { restaurantId: 'resto-erase', partySize: 3, reservationAt: at, phone: '0601020304', notes: 'allergie' };
+    await reservations.create({ ...booking, customerId: 'gone', customerName: 'Marie Dupont' });
+    await reservations.create({ ...booking, customerId: 'gone', customerName: 'Marie D.' });
+    await reservations.create({ ...booking, customerId: 'other', customerName: 'Paul Martin' });
+
+    await expect(repo.anonymizeCustomer('gone')).resolves.toBe(2);
+
+    const rows = await reservations.find({ restaurantId: 'resto-erase' }).lean().exec();
+    const erased = rows.filter((r) => r.customerName === 'Compte supprimé');
+    expect(erased).toHaveLength(2);
+    for (const r of erased) {
+      expect([r.customerId, r.phone, r.notes, r.partySize]).toEqual(['deleted', '', '', 3]);
+      expect(r.reservationAt).toEqual(at);
+    }
+    expect(rows.find((r) => r.customerId === 'other')).toMatchObject({ customerName: 'Paul Martin', phone: '0601020304' });
+    await expect(repo.anonymizeCustomer('gone')).resolves.toBe(0);
+  });
 });
